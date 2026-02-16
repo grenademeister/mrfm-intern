@@ -1,0 +1,108 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[hmargin=17mm,vmargin=15mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,booktabs,multicol,graphicx,tikz,fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Counterfactual Lesion Generation with MRI Foundation Model},pdfauthor={Hyeokgi Kim}}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{ink}{HTML}{142D43}
+\definecolor{tealpaper}{HTML}{126B6D}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\setlength{\footskip}{7mm}
+\fancyfoot[C]{\footnotesize\itshape Unsubmitted write-up prepared after a research internship at LIST.}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\columnsep}{6mm}
+\newcommand{\heading}[1]{\par\smallskip{\large\bfseries\color{ink}#1}\par}
+\begin{document}
+\begin{center}
+{\color{ink}\LARGE\bfseries Counterfactual Lesion Generation\\ with MRI Foundation Model\par}
+\vspace{5pt}
+\textbf{Hyeokgi Kim}\\[2pt]
+Laboratory for Imaging Science and Technology, Seoul National University
+\end{center}
+
+\textbf{Abstract.}
+Can an MRI editor learn to follow lesion instructions from training on tasks that contain no lesion edits? We first instruction-tune a conditional flow model on reconstruction, contrast synthesis, and denoising, then fine-tune it on 5,448 synthetic lesion pairs. Relative to lesion-only training, this transfer improves agreement with the requested hemisphere, size, and anatomical location by 9.38, 22.32, and 13.39 percentage points, respectively. FID decreases from 4.80 to 4.29 (10.6\%), with MedEdit at 4.26. Routine MRI transformations can therefore provide useful training supervision for a downstream edit whose paired targets are scarce.
+
+\begin{center}
+\begin{minipage}[t]{0.44\linewidth}\vspace{0pt}
+\small\textbf{(a) Model training}\par
+\smallskip
+\begin{tikzpicture}[
+ panel/.style={rounded corners=2pt,draw=ink!25,fill=ink!4,text width=69mm,inner xsep=2mm,inner ysep=1mm,align=left,font=\footnotesize},
+ edge/.style={-{Stealth[length=2mm]},semithick,draw=tealpaper}
+]
+\node[panel] (ssl) {\textcolor{tealpaper}{\textbf{MRI encoder adaptation}}\\
+DINO: self-supervision on MRI slices\\
+CLIP: real and synthetic MRI captions};
+\node[panel,below=2mm of ssl] (stage1) {\textcolor{tealpaper}{\textbf{1. Multitask instruction tuning}}\\
+Reconstruction, contrast synthesis, and denoising};
+\node[panel,below=2mm of stage1] (stage2) {\textcolor{tealpaper}{\textbf{2. Lesion fine-tuning}}\\
+Synthetic lesion pairs with text instructions};
+\draw[edge] (ssl) -- (stage1);
+\draw[edge] (stage1) -- (stage2);
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.52\linewidth}\vspace{0pt}
+\small\textbf{(b) Example counterfactual edit}\par
+\smallskip
+\setlength{\tabcolsep}{2pt}
+{\centering\footnotesize
+\begin{tabular}{@{}ccc@{}}
+\includegraphics[width=23mm,trim=0 256bp 0 0,clip]{lesion-edit-example.png} &
+\includegraphics[width=23mm,trim=0 128bp 0 128bp,clip]{lesion-edit-example.png} &
+\includegraphics[width=23mm,trim=0 0 0 256bp,clip]{lesion-edit-example.png} \\
+Source MRI & Lesion mask & Edited MRI
+\end{tabular}\par}
+\end{minipage}
+\par\smallskip
+\begin{minipage}{\linewidth}\small
+\textbf{Figure 1.} (a) Instruction tuning on non-lesion tasks precedes lesion fine-tuning. (b) Example MRI pair and mask.
+\end{minipage}
+\end{center}
+
+\begin{multicols}{2}
+\heading{1\quad Introduction}
+Given a lesion-free MRI slice \(x\) and an instruction \(c\), we seek a slice \(y\) with the requested lesion and the subject's remaining anatomy intact. Synthetic supervision is common in instruction-based editing~[1] and supplies counterfactual MRI targets through mask-guided editors such as MedEdit~[2]. Each synthetic lesion pair can teach both how to interpret the instruction and how to render the lesion. Only the latter requires examples of pathology. We test whether learning to select image transformations from text on routine MRI tasks improves subsequent adaptation to lesion insertion.
+
+\heading{2\quad Method}
+\textbf{Encoder adaptation.} We adapt DINO with self-supervised low-rank adaptation (LoRA) on approximately one million MRI slices from sources including fastMRI, BraTS, and an internal Seoul National University Hospital dataset. We fine-tune the CLIP text encoder on MRI--text pairs with real and synthetic captions, using MRI--text alignment as in BrainMR Specialist~[3].
+
+\textbf{Architecture.} DINO maps \(x\) to spatial patch features, and the adapted CLIP encoder maps \(c\) to a text embedding. A lightweight U-Net (approximately 3M parameters) combines the DINO features with the noisy target state and conditions its blocks on the CLIP embedding. We train the generator with conditional flow matching~[4].
+
+\textbf{Cross-task transfer.} Both stages operate on triplets \((x,c,y)\). Stage 1 instruction-tunes the editor on undersampling reconstruction, cross-contrast synthesis, and denoising. Stage 2 initializes from those weights and trains on source slices paired with MedEdit targets and lesion instructions. The lesion dataset comprises 5,448 training, 69 validation, and 71 test examples.
+
+\columnbreak
+\heading{3\quad Experiments}
+\textbf{Protocol.} We compare lesion fine-tuning with and without prior instruction tuning on non-lesion MRI tasks. Both variants receive lesion instructions. We assess agreement with the requested lesion attributes and use Fr\'echet Inception Distance (FID) to assess distributional similarity. Scoring denominators and uncertainty estimates were unavailable, so agreement values are reported descriptively.
+
+{\centering\footnotesize
+\textbf{Table 1.} Transfer from non-lesion tasks.\par
+\smallskip
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Metric & MedEdit & Lesion only & With transfer\\
+\midrule
+FID \(\downarrow\) & \textbf{4.26} & 4.80 & 4.29\\
+Hemisphere (\%) \(\uparrow\) & -- & 90.62 & \textbf{100.00}\\
+Size (\%) \(\uparrow\) & -- & 71.43 & \textbf{93.75}\\
+Location (\%) \(\uparrow\) & -- & 67.86 & \textbf{81.25}\\
+\bottomrule
+\end{tabular}\par}
+
+\textbf{Results.} Prior instruction tuning improves all three attribute scores, with the largest gain in lesion size (Table~1). Fine-grained anatomy is the least reliable attribute after transfer (81.25\%). MedEdit has the lowest FID.
+
+\heading{4\quad Discussion}
+The downstream gains arise from a training stage in which the model never sees a lesion edit. This makes routine MRI processing pairs a viable source of additional supervision when lesion pairs are scarce. The comparison measures the combined effect of additional MRI training and instruction conditioning. It leaves the contribution of language supervision within that stage unresolved.
+
+\heading{References}
+{\footnotesize
+[1] Brooks et al. \href{https://arxiv.org/abs/2211.09800}{InstructPix2Pix}. CVPR, 2023.\par
+[2] \href{https://arxiv.org/abs/2407.15270}{MedEdit}. arXiv:2407.15270, 2024.\par
+[3] Park et al. \href{https://echo.ismrm.org/abstracts/view/5331ff51-4541-4764-be96-8a5d7359e1db}{BrainMR Specialist}. ISMRM, 2026, 401-02-003.\par
+[4] Liu et al. \href{https://arxiv.org/abs/2209.03003}{Flow Straight and Fast}. ICLR, 2023.\par}
+\end{multicols}
+\end{document}
